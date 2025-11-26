@@ -1,0 +1,456 @@
+title: "Core Infrastructure - Authentication & Database Foundation"
+
+user_story: |
+  As a backend developer building the Zen GTD API,
+  I want a complete authentication system and database foundation,
+  So that all future GTD workflow features can build on a secure, stable infrastructure with proper user isolation.
+
+business_value: |
+  This is the foundational infrastructure layer that enables the entire Zen GTD platform. Without this phase:
+  - No user authentication or data isolation
+  - No database schema for GTD entities
+  - No foundation for Phases 2-7 (GTD workflows)
+
+  Business Impact:
+  - Unblocks all future feature development (Phases 2-7 depend on this)
+  - Provides production-ready authentication (both OAuth and email/password)
+  - Establishes complete database schema (no breaking changes needed later)
+  - Enables multi-user SaaS deployment from the start
+
+acceptance_criteria:
+  authentication_email_password:
+    - Users can register with email and password
+    - Registration sends verification email via Resend.dev
+    - Users cannot login until email is verified
+    - Users can login with verified email and password
+    - Users receive JWT access token (1 hour expiry) and refresh token (30 day expiry)
+    - Users can request password reset via email
+    - Password reset email contains secure token with 1 hour expiry
+    - Users can complete password reset with valid token
+    - Password change revokes all existing refresh tokens (forces re-login on all devices)
+
+  authentication_google_oauth:
+    - Users can initiate Google OAuth login flow
+    - System handles Google OAuth callback and creates/authenticates user
+    - Google OAuth users receive same JWT tokens as email/password users
+    - If Google email matches existing email/password account (verified), automatically link accounts
+    - If Google email matches unverified email/password account, show error requiring email verification first
+    - Users cannot register via email/password if email already exists via Google (show error to use Google login or reset password)
+
+  token_management:
+    - Access tokens expire after 1 hour
+    - Refresh tokens expire after 30 days
+    - Refresh tokens are stored in database with revocation capability
+    - Users can refresh access token using valid refresh token
+    - Users can logout (revokes refresh token)
+    - Invalid or expired tokens return proper 401 Unauthorized response
+
+  database_models:
+    - User model created with all auth fields (email, hashed_password, google_id, email_verified)
+    - Task model created with complete GTD schema (all fields for Phases 2-7, nullable where appropriate)
+    - Project model created (minimal - id, user_id, name, timestamps)
+    - Context model created (minimal - id, user_id, name, timestamps)
+    - EmailVerificationToken model created
+    - PasswordResetToken model created
+    - RefreshToken model created
+    - All models have proper foreign keys, indexes, and constraints
+    - All relationships are correctly defined (User → Tasks, Task → Project, Task → Context)
+
+  database_migrations:
+    - Alembic is configured and initialized
+    - Initial migration creates all tables with proper schema
+    - Migration can be applied (upgrade) successfully
+    - Migration can be rolled back (downgrade) successfully
+    - All indexes are created for performance (user.email, task.user_id, task.status, etc.)
+
+  api_endpoints:
+    - POST /api/auth/register - Register with email/password (sends verification email)
+    - POST /api/auth/verify-email - Verify email with token
+    - POST /api/auth/login - Login with email/password (requires verified email)
+    - POST /api/auth/forgot-password - Request password reset email
+    - POST /api/auth/reset-password - Complete password reset with token
+    - GET /api/auth/google/login - Initiate Google OAuth flow
+    - GET /api/auth/google/callback - Handle Google OAuth callback
+    - POST /api/auth/refresh - Refresh access token using refresh token
+    - POST /api/auth/logout - Logout and revoke refresh token
+    - GET /api/auth/me - Get current authenticated user (protected route)
+    - Protected endpoints require valid JWT access token
+
+  security:
+    - Passwords are hashed with bcrypt (minimum 12 rounds)
+    - JWT tokens are signed with HS256 algorithm
+    - Email verification tokens are cryptographically secure
+    - Password reset tokens are cryptographically secure
+    - No sensitive data (passwords, tokens) logged or exposed in error messages
+    - CORS configured for allowed origins only
+    - Input validation on all endpoints via Pydantic schemas
+
+implementation_scope:
+  backend_database_layer:
+    - "app/db/base.py - SQLAlchemy declarative base, session factory, database connection management"
+    - "Alembic configuration in /alembic directory"
+    - "alembic.ini configured for database migrations"
+    - "Initial migration script creating all tables"
+
+  backend_models:
+    user_model:
+      file: "app/models/user.py"
+      fields:
+        - "id (UUID, primary key)"
+        - "email (string, unique, not null)"
+        - "hashed_password (string, nullable - null if Google OAuth user)"
+        - "google_id (string, nullable - null if email/password user)"
+        - "email_verified (boolean, default false)"
+        - "created_at (timestamp)"
+        - "updated_at (timestamp)"
+      relationships:
+        - "tasks (one-to-many)"
+        - "email_verification_tokens (one-to-many)"
+        - "password_reset_tokens (one-to-many)"
+        - "refresh_tokens (one-to-many)"
+      indexes:
+        - "email (unique index)"
+
+    task_model:
+      file: "app/models/task.py"
+      fields:
+        - "id (UUID, primary key)"
+        - "user_id (UUID, foreign key to User, not null)"
+        - "title (string, not null)"
+        - "description (text, nullable)"
+        - "status (enum - INBOX, NEXT_ACTION, WAITING, SOMEDAY_MAYBE, COMPLETED)"
+        - "project_id (UUID, foreign key to Project, nullable)"
+        - "context_id (UUID, foreign key to Context, nullable)"
+        - "due_date (date, nullable)"
+        - "priority (integer, nullable)"
+        - "is_actionable (boolean, nullable)"
+        - "is_multi_step (boolean, nullable)"
+        - "completed_at (timestamp, nullable)"
+        - "created_at (timestamp)"
+        - "updated_at (timestamp)"
+      relationships:
+        - "user (many-to-one)"
+        - "project (many-to-one)"
+        - "context (many-to-one)"
+      indexes:
+        - "user_id"
+        - "status"
+        - "project_id"
+        - "context_id"
+
+    project_model:
+      file: "app/models/project.py"
+      fields:
+        - "id (UUID, primary key)"
+        - "user_id (UUID, foreign key to User, not null)"
+        - "name (string, not null)"
+        - "created_at (timestamp)"
+        - "updated_at (timestamp)"
+      relationships:
+        - "user (many-to-one)"
+        - "tasks (one-to-many)"
+      indexes:
+        - "user_id"
+
+    context_model:
+      file: "app/models/context.py"
+      fields:
+        - "id (UUID, primary key)"
+        - "user_id (UUID, foreign key to User, not null)"
+        - "name (string, not null)"
+        - "created_at (timestamp)"
+        - "updated_at (timestamp)"
+      relationships:
+        - "user (many-to-one)"
+        - "tasks (one-to-many)"
+      indexes:
+        - "user_id"
+
+    email_verification_token_model:
+      file: "app/models/email_verification_token.py"
+      fields:
+        - "id (UUID, primary key)"
+        - "token (string, unique, not null)"
+        - "user_id (UUID, foreign key to User, not null)"
+        - "expires_at (timestamp, not null)"
+        - "created_at (timestamp)"
+      relationships:
+        - "user (many-to-one)"
+      indexes:
+        - "token (unique index)"
+        - "user_id"
+
+    password_reset_token_model:
+      file: "app/models/password_reset_token.py"
+      fields:
+        - "id (UUID, primary key)"
+        - "token (string, unique, not null)"
+        - "user_id (UUID, foreign key to User, not null)"
+        - "expires_at (timestamp, not null)"
+        - "created_at (timestamp)"
+      relationships:
+        - "user (many-to-one)"
+      indexes:
+        - "token (unique index)"
+        - "user_id"
+
+    refresh_token_model:
+      file: "app/models/refresh_token.py"
+      fields:
+        - "id (UUID, primary key)"
+        - "token (string, unique, not null)"
+        - "user_id (UUID, foreign key to User, not null)"
+        - "expires_at (timestamp, not null)"
+        - "revoked (boolean, default false)"
+        - "created_at (timestamp)"
+      relationships:
+        - "user (many-to-one)"
+      indexes:
+        - "token (unique index)"
+        - "user_id"
+
+  backend_schemas:
+    file: "app/schemas/auth.py"
+    schemas:
+      - "UserRegister - email, password"
+      - "UserLogin - email, password"
+      - "EmailVerification - token"
+      - "PasswordResetRequest - email"
+      - "PasswordResetComplete - token, new_password"
+      - "Token - access_token, refresh_token, token_type"
+      - "TokenRefresh - refresh_token"
+      - "UserResponse - id, email, email_verified, created_at"
+
+  backend_services:
+    file: "app/services/auth_service.py"
+    functions:
+      - "register_user(email, password) - Create user, send verification email"
+      - "verify_email(token) - Verify email with token"
+      - "login_user(email, password) - Authenticate and return tokens"
+      - "google_oauth_login(google_token) - Authenticate via Google, handle auto-linking"
+      - "request_password_reset(email) - Generate reset token, send email"
+      - "reset_password(token, new_password) - Complete password reset, revoke refresh tokens"
+      - "refresh_access_token(refresh_token) - Generate new access token"
+      - "logout(refresh_token) - Revoke refresh token"
+      - "get_current_user(access_token) - Validate token and return user"
+
+  backend_utilities:
+    security_file: "app/core/security.py"
+    security_functions:
+      - "hash_password(password) - Bcrypt hashing"
+      - "verify_password(password, hashed) - Verify password"
+      - "create_access_token(user_id) - Generate JWT access token (1 hour)"
+      - "create_refresh_token(user_id) - Generate refresh token (30 days), store in DB"
+      - "verify_token(token) - Validate JWT token"
+      - "generate_secure_token() - Generate cryptographically secure token for email verification/password reset"
+
+    email_file: "app/core/email.py"
+    email_functions:
+      - "send_verification_email(email, token) - Send verification email via Resend.dev"
+      - "send_password_reset_email(email, token) - Send password reset email via Resend.dev"
+
+    config_updates: "app/core/config.py"
+    new_settings:
+      - "google_client_id - Google OAuth client ID"
+      - "google_client_secret - Google OAuth client secret"
+      - "google_redirect_uri - OAuth callback URL"
+      - "resend_api_key - Resend.dev API key"
+      - "access_token_expiry - 1 hour (3600 seconds)"
+      - "refresh_token_expiry - 30 days (2592000 seconds)"
+      - "frontend_url - Frontend URL for email links"
+
+  backend_api_routes:
+    file: "app/api/routers/auth.py"
+    endpoints:
+      - "POST /api/auth/register"
+      - "POST /api/auth/verify-email"
+      - "POST /api/auth/login"
+      - "POST /api/auth/forgot-password"
+      - "POST /api/auth/reset-password"
+      - "GET /api/auth/google/login"
+      - "GET /api/auth/google/callback"
+      - "POST /api/auth/refresh"
+      - "POST /api/auth/logout"
+      - "GET /api/auth/me"
+    notes:
+      - "Proper error handling with appropriate HTTP status codes"
+      - "Request/response validation with Pydantic schemas"
+      - "OpenAPI documentation for all endpoints"
+
+  backend_dependencies:
+    file: "app/api/dependencies.py"
+    dependencies:
+      - "get_db() - Database session dependency"
+      - "get_current_user() - JWT authentication dependency for protected routes"
+      - "get_current_active_user() - Verify user is active (email verified)"
+
+  frontend:
+    - "N/A - Backend API only"
+
+  database:
+    - "PostgreSQL 15+ with all tables created via Alembic migration"
+    - "Proper indexes for query performance"
+    - "Foreign key constraints for data integrity"
+    - "Unique constraints on emails and tokens"
+
+technical_considerations: |
+  Architecture:
+  - Service layer pattern: Business logic in services, thin route handlers
+  - Dependency injection: FastAPI's DI system for DB sessions and auth
+  - Type safety: All functions have type hints, strict mypy checking
+  - Synchronous database operations: Using psycopg2-binary (can migrate to async later if needed)
+
+  Security:
+  - Email verification required before login (prevents account takeover via unverified registration)
+  - Auto-linking only in safe direction (Google OAuth → existing email account, not reverse)
+  - Password changes revoke all refresh tokens (force re-authentication)
+  - Tokens have secure expiration times (1 hour access, 30 day refresh)
+  - bcrypt with minimum 12 rounds for password hashing
+  - Cryptographically secure tokens for email verification and password reset
+
+  Performance:
+  - Database indexes on all frequently queried fields (user.email, task.user_id, task.status)
+  - Efficient queries with eager loading where appropriate
+  - Target: <200ms response time for auth endpoints
+
+  Dependencies:
+  - External services: Resend.dev for email delivery
+  - Google OAuth2: Client credentials from Google Cloud Console
+  - Environment variables: All secrets in .env file (database URL, JWT secret, Google credentials, Resend API key)
+
+  Edge Cases Handled:
+  - User tries to register with email that exists via Google → Error message
+  - User tries Google login with email that exists via email/password (verified) → Auto-link accounts
+  - User tries Google login with email that exists via email/password (unverified) → Error requiring verification
+  - Expired tokens (access, refresh, verification, reset) → Proper error messages
+  - Invalid tokens → Proper 401 responses
+  - Multiple password reset requests → Latest token is valid, older tokens expire
+  - Logout with already-revoked token → Graceful handling
+
+  Risks:
+  - Email service (Resend.dev) downtime → Users can't verify email or reset password (mitigation: implement retry logic and queue)
+  - Google OAuth service downtime → Users can still use email/password
+  - Database migration issues → Thoroughly test migrations up/down before production
+
+dependencies:
+  required:
+    - name: "Resend.dev account and API key"
+      purpose: "Email service for verification and password reset"
+    - name: "Google Cloud Console project"
+      purpose: "OAuth2 client credentials (client ID, client secret, redirect URI)"
+    - name: "PostgreSQL 15+"
+      purpose: "Database (already setup in Phase 0 via Docker)"
+    - name: "Python libraries (already in pyproject.toml)"
+      libraries:
+        - "python-jose[cryptography] - JWT token handling"
+        - "passlib[bcrypt] - Password hashing"
+        - "python-multipart - OAuth2 password flow support"
+        - "httpx - HTTP client for Google OAuth API calls"
+
+  optional:
+    - "N/A - All dependencies are required for Phase 1"
+
+success_metrics:
+  technical_validation:
+    - "All database migrations run successfully (up and down)"
+    - "All tests passing with >90% coverage"
+    - "No mypy type errors (strict mode)"
+    - "No ruff linting errors"
+    - "All pre-commit hooks passing"
+
+  functional_validation:
+    - "User can register with email/password and verify email"
+    - "User can login with verified email/password"
+    - "User can register/login with Google OAuth"
+    - "User can reset password via email flow"
+    - "Account auto-linking works (Google → existing verified email account)"
+    - "Protected endpoints reject invalid/expired tokens"
+    - "Refresh token rotation works correctly"
+    - "Logout revokes refresh token"
+    - "Password change revokes all refresh tokens"
+    - "Email service integration works (verification and reset emails delivered)"
+
+  performance:
+    - "API response time <200ms for 95% of auth endpoint requests"
+    - "Database queries use indexes (no full table scans)"
+    - "No N+1 query problems"
+
+  security:
+    - "Passwords hashed with bcrypt (12+ rounds)"
+    - "JWT tokens signed correctly with HS256"
+    - "Refresh tokens stored securely in database"
+    - "Email verification prevents unverified logins"
+    - "No sensitive data in logs or error responses"
+    - "CORS properly configured"
+    - "Input validation on all endpoints"
+
+  database_integrity:
+    - "All models have proper foreign keys"
+    - "All models have appropriate indexes"
+    - "All unique constraints work correctly"
+    - "Relationships (User → Tasks, Task → Project, etc.) function properly"
+
+testing_requirements:
+  unit_tests:
+    - "Password hashing and verification utilities"
+    - "JWT token creation and validation"
+    - "Email token generation (verification, password reset)"
+    - "Auto-linking logic (Google OAuth → existing email account)"
+    - "Token expiration logic"
+    - "Password validation rules"
+
+  integration_tests:
+    - "All authentication endpoints (register, login, verify, reset, OAuth)"
+    - "Protected route authentication (valid/invalid/expired tokens)"
+    - "Database operations (user creation, token storage, retrieval)"
+    - "Email service integration (mock Resend.dev API)"
+    - "Refresh token rotation"
+    - "Token revocation (logout, password change)"
+
+  e2e_tests:
+    - "Complete registration → email verification → login flow"
+    - "Complete password reset flow"
+    - "Complete Google OAuth flow (mock Google API)"
+    - "Account auto-linking scenario (email/password first, then Google login)"
+    - "Multi-device scenario (login on device A, logout on device B revokes token)"
+
+  model_tests:
+    - "Task model validation (required fields, enums, nullable fields)"
+    - "Project model validation"
+    - "Context model validation"
+    - "User model validation"
+    - "Relationships work correctly (User.tasks, Task.project, etc.)"
+    - "Foreign key constraints enforce data integrity"
+    - "Unique constraints work (email, tokens)"
+
+  coverage_target:
+    - "Overall code coverage >90%"
+    - "Security-critical code (password hashing, token generation, auth logic) 100% coverage"
+
+definition_of_done:
+  - "All database models created with proper schema"
+  - "All Alembic migrations created and tested (up/down)"
+  - "All authentication endpoints implemented and working"
+  - "Email service integration complete (Resend.dev)"
+  - "Google OAuth integration complete"
+  - "All acceptance criteria verified"
+  - "All tests written and passing (unit + integration + e2e + model tests)"
+  - "Test coverage >90%"
+  - "No mypy type errors"
+  - "No ruff linting errors"
+  - "Code formatted with ruff"
+  - "Pre-commit hooks passing"
+  - "API documentation updated (OpenAPI/Swagger at /docs)"
+  - "README.md updated with Phase 1 setup instructions (environment variables, Google OAuth setup, Resend configuration)"
+  - "No security vulnerabilities"
+  - "Performance targets met (<200ms response times)"
+  - "Code reviewed and approved"
+  - "All models tested (validation, relationships, constraints)"
+
+ticket:
+  type: feature
+  priority: high
+  estimated_effort: "1-2 weeks (Week 2 of roadmap)"
+  phase: "Phase 1 - Core Infrastructure"
+  created: 2025-11-17
+  updated: 2025-11-17

@@ -1,0 +1,124 @@
+title: "Foundation & Project Setup - Development Environment and Tooling"
+
+user_story: |
+  As a developer starting the Zen GTD Backend API project,
+  I want a fully configured development environment with quality tools and testing infrastructure,
+  So that I can start building features with confidence, consistency, and best practices from day one.
+
+business_value: |
+  This foundation phase is critical for project success. It establishes:
+  - Development standards that prevent technical debt
+  - Quality gates that catch bugs before they reach production
+  - Consistent environment that works across different machines
+  - Testing infrastructure that enables TDD and high code coverage
+
+  Business Impact: Enables the entire 8-10 week MVP timeline. Without this foundation,
+  all subsequent phases (Capture, Clarify, Organize, Engage, Review) cannot begin.
+  Proper setup now prevents weeks of refactoring later.
+
+acceptance_criteria:
+  - Poetry is configured for dependency management with pyproject.toml
+  - Docker Compose runs PostgreSQL 15 successfully on localhost
+  - .env.example documents all required environment variables
+  - Ruff is configured and runs without errors on sample code
+  - MyPy is configured in strict mode and passes on sample code
+  - Pre-commit hooks are installed and successfully block commits with bad code
+  - Pytest is configured with conftest.py and Faker integration
+  - Per-test database isolation works (each test gets fresh SQLite DB)
+  - FastAPI app starts successfully with uvicorn
+  - /health endpoint returns {"status": "healthy"}
+  - Test suite includes passing test that hits /health endpoint
+  - Test coverage reporting is configured and shows >90% for sample code
+  - README.md includes complete setup instructions for Linux
+  - CONTRIBUTING.md documents feature-branch workflow with self-review PRs
+  - .gitignore excludes Python artifacts and .mypy_cache/
+  - All quality checks pass: ruff check, ruff format --check, mypy, pytest
+
+implementation_scope:
+  project_structure:
+    - Initialize Poetry project with pyproject.toml
+    - Create app/ directory structure (api/, models/, schemas/, services/, core/, db/)
+    - Create tests/ directory with conftest.py
+    - Create alembic/ directory (initialized but empty for Phase 1)
+
+  docker:
+    - docker-compose.yml with PostgreSQL 15 service
+    - Environment variable configuration for database connection
+    - Volume mapping for persistent data
+
+  environment:
+    - .env.example with DATABASE_URL, SECRET_KEY, ALGORITHM, ENVIRONMENT, ALLOWED_ORIGINS
+    - .gitignore with standard Python excludes + .mypy_cache/
+
+  code_quality:
+    - pyproject.toml with ruff configuration (88 char line length, default rules)
+    - mypy.ini or pyproject.toml section with strict = true
+    - .pre-commit-config.yaml with hooks: ruff format, ruff check, mypy
+
+  testing:
+    - pytest.ini or pyproject.toml with pytest configuration
+    - conftest.py with fixtures: test database (SQLite), test client, cleanup
+    - Faker integration for test data generation
+    - pytest-cov configuration with >90% target
+
+  fastapi_app:
+    - app/main.py with FastAPI instance, CORS middleware, /health endpoint
+    - app/core/config.py with Pydantic BaseSettings for env vars
+    - Basic error handlers for FastAPI
+
+  tests:
+    - tests/test_health.py - Integration test for /health endpoint
+    - Verify test passes and coverage is calculated
+
+  documentation:
+    - README.md - Project overview, Linux setup instructions, running tests, links
+    - CONTRIBUTING.md - Coding standards, commit format, feature-branch + PR workflow
+
+technical_considerations: |
+  Dependencies to install via Poetry:
+  - fastapi[all] >= 0.104.0
+  - uvicorn[standard]
+  - sqlalchemy >= 2.0
+  - alembic >= 1.12
+  - psycopg2-binary
+  - pydantic >= 2.0
+  - python-jose[cryptography]
+  - passlib[bcrypt]
+  - python-multipart
+  - python-dotenv
+  - pytest
+  - pytest-asyncio
+  - pytest-cov
+  - httpx
+  - faker
+  - ruff
+  - mypy
+  - pre-commit
+
+  Development workflow:
+  - Use feature branches: git checkout -b feature/descriptive-name
+  - Self-review via PR even for solo work (good discipline)
+  - Pre-commit hooks will block commits that fail quality checks
+  - Run tests before creating PR: pytest --cov
+
+  Docker PostgreSQL setup:
+  - Only PostgreSQL runs in Docker
+  - FastAPI runs natively: uvicorn app.main:app --reload
+  - Test suite uses SQLite (faster, isolated)
+
+  MyPy strict mode considerations:
+  - FastAPI + Pydantic 2.0 + SQLAlchemy 2.0 are mypy-friendly
+  - Starting strict from day one is easier than retrofitting later
+  - If specific files become problematic, can add selective # type: ignore comments
+
+  Risks:
+  - Strict mypy might require more upfront type annotations (acceptable for greenfield)
+  - Per-test isolation slower than transaction rollback (acceptable for small test suite)
+  - Poetry can be slower than pip-tools (acceptable for better UX)
+
+ticket:
+  type: feature
+  priority: high
+  estimated_effort: 1 day
+  created: 2025-11-16
+  updated: 2025-11-16

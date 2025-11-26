@@ -1,0 +1,121 @@
+title: "GTD Capture API - Quick Task Inbox Entry"
+
+user_story: |
+  As a GTD practitioner using the Zen GTD system,
+  I want to quickly capture tasks with minimal friction via API,
+  So that I can get thoughts out of my head and into a trusted inbox from any client (web, mobile, CLI) without complexity or delay.
+
+business_value: |
+  This is the foundational entry point for the entire GTD workflow. Without capture, users cannot use the product.
+
+  Business Impact:
+  - Unblocks all subsequent GTD phases (Clarify, Organize, Engage, Review)
+  - Enables multi-client support (web, mobile, CLI) through unified API
+  - Delivers on core value proposition: "frictionless GTD capture anywhere"
+  - Foundation for cross-platform consistency
+
+  Why this matters:
+  - GTD methodology depends on fast, trusted capture - if capture is slow or complex, the system breaks down
+  - This feature enables users to start building their GTD practice immediately
+  - Critical for product launch and user onboarding
+
+acceptance_criteria:
+  - Authenticated users can capture tasks via POST /api/gtd/capture
+  - Request requires title (1-500 chars), optional description (max 10k chars)
+  - Tasks automatically created with status=INBOX and associated with authenticated user
+  - API returns complete task object (id, title, description, status, created_at) on success
+  - Validation errors return 400 Bad Request with clear error messages (empty/whitespace-only title rejected, title >500 chars rejected, description >10k chars rejected)
+  - Unauthenticated requests return 401 Unauthorized with helpful error message
+  - Database failures return 500 Internal Server Error with user-friendly message
+  - API response time <200ms for 95% of capture requests
+  - All clients (web, mobile, CLI) can successfully capture tasks using the same endpoint
+  - No invalid data can be stored in database (validation enforced at API layer)
+
+implementation_scope:
+  frontend:
+    - Not in scope (API-only backend)
+  backend:
+    - Create app/api/routers/capture.py with POST /api/gtd/capture endpoint
+    - Create app/services/capture_service.py with capture business logic
+    - Create app/schemas/task.py with TaskCapture (request) and TaskResponse (response) schemas
+    - Modify app/main.py to register capture router
+    - Use existing app/api/dependencies.py for auth (get_current_user)
+  database:
+    - No schema changes needed - Task model already exists with required fields
+
+technical_considerations: |
+  Architecture:
+  - Follow service layer pattern: thin router → service layer → ORM
+  - Use FastAPI dependency injection for database session and auth
+  - Pydantic schemas for request/response validation
+
+  Performance:
+  - Simple INSERT operation should easily meet <200ms requirement
+  - Existing indexes on user_id and status support efficient queries
+  - No N+1 query concerns (single insert operation)
+
+  Security:
+  - JWT authentication required (existing auth middleware)
+  - Input validation via Pydantic prevents injection attacks
+  - SQLAlchemy ORM prevents SQL injection
+  - User data isolation enforced via user_id foreign key
+
+  Error Handling:
+  - Return standard HTTP status codes with clear, friendly error messages
+  - 400 Bad Request: Validation errors (empty title, length violations)
+  - 401 Unauthorized: Missing/invalid JWT token
+  - 500 Internal Server Error: Database failures
+
+  Out of Scope (Future Features):
+  - Bulk capture (multiple tasks at once)
+  - Retrieve inbox (GET endpoint) - belongs in Clarify phase
+  - Edit/delete captured tasks - belongs in Clarify phase
+  - Rate limiting - not needed for initial implementation
+  - Duplicate detection/idempotency - allow multiple similar tasks
+  - Custom logging/monitoring - standard framework logging sufficient
+
+  Dependencies:
+  - Existing auth system (Google OAuth2 + JWT)
+  - Existing Task model in database
+  - FastAPI dependency injection
+  - Pydantic validation
+  - SQLAlchemy ORM
+
+testing_requirements: |
+  Unit Tests (Service Layer):
+  - Valid capture with title only
+  - Valid capture with title + description
+  - Reject empty/whitespace-only title
+  - Reject title >500 characters
+  - Reject description >10,000 characters
+  - Task created with status=INBOX
+  - Task associated with correct user_id
+
+  Integration Tests (API Endpoints):
+  - POST /api/gtd/capture with valid auth → 201 Created, returns task object
+  - POST with invalid/missing JWT → 401 Unauthorized with error message
+  - POST with empty title → 400 Bad Request with validation error
+  - POST with title >500 chars → 400 Bad Request
+  - POST with description >10k chars → 400 Bad Request
+  - Verify task correctly stored in database with INBOX status
+
+  E2E Tests (Complete Workflow):
+  - User authenticates → captures task → task appears in database with INBOX status and correct user_id
+  - Multiple clients (simulate web, mobile, CLI) can capture tasks via same endpoint
+
+  Coverage Target: >90% (per project standards)
+
+success_metrics:
+  - API response time <200ms for 95% of capture requests
+  - Test coverage >90% across unit, integration, and E2E tests
+  - Zero authentication bypass incidents (security validation)
+  - All validation rules enforced (no invalid data in database)
+  - Users can successfully capture tasks from web, mobile, and CLI clients
+  - Foundation established for Clarify, Organize, Engage, and Review phases
+
+ticket:
+  type: feature
+  priority: high
+  estimated_effort: 3-5 days
+  created: 2025-11-19
+  updated: 2025-11-19
