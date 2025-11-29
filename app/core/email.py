@@ -28,7 +28,7 @@ class EmailService:
         Returns:
             True if sent successfully
         """
-        verification_url = f"{settings.frontend_url}/verify-email?token={token}"
+        verification_url = f"{settings.frontend_url}/auth/verify-email?token={token}"
 
         subject = "Verify Your Email - Zen GTD"
 
@@ -72,7 +72,7 @@ class EmailService:
         Returns:
             True if sent successfully
         """
-        reset_url = f"{settings.frontend_url}/reset-password?token={token}"
+        reset_url = f"{settings.frontend_url}/auth/reset-password?token={token}"
 
         subject = "Password Reset Request - Zen GTD"
 
