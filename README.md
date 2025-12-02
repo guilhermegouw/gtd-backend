@@ -1,4 +1,3 @@
-# Teste Leo
 # Zen GTD Backend API
 
 Backend API for a complete, minimalist GTD (Getting Things Done) methodology implementation that serves web, mobile, and CLI clients.
